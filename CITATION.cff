@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+message: "If you use this software or the accompanying paper, please cite it as below."
+title: "V3B: An Index-Only Recognition Architecture with Byte-Exact Matching and Gap-Driven Reward"
+abstract: >-
+  V3B stores raw sensor data in a single content-addressed store and derives
+  every higher-level structure from byte-exact comparisons against it. Failed
+  comparisons produce affirmative records of insufficient raw data; matching
+  adds indexes without moving data; reward counts only gap opening and gap
+  closing; method candidates are derived from objects carrying motion mappings,
+  admitted by top similarity or set containment and ordered by incremental
+  reward totals.
+authors:
+  - family-names: Gu
+    given-names: Wenkun
+    email: 3657523131@qq.com
+    affiliation: Independent Researcher
+repository-code: "https://github.com/YU-MUU/SparkAgent-V3B"
+license: AGPL-3.0-or-later
+type: software
+version: "1.0.0"
+date-released: "2026-11-30"

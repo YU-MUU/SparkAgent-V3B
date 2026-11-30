@@ -1,0 +1,14 @@
+{
+  "corpus": "synthetic, deterministic (synth_corpus.py)",
+  "seed": 20261130,
+  "frames": 383,
+  "cells": 16,
+  "units": 6128,
+  "matched": 5335,
+  "gaps": 793,
+  "match_rate": 0.8706,
+  "seconds": 4.36,
+  "ard_items": 9007,
+  "indexes": 7590,
+  "ard_digest": "b43f6ff20eb627e5957c855beba29615dea8c793962f872f0e98c0ab3e55a3ca"
+}

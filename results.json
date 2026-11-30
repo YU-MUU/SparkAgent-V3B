@@ -1,0 +1,206 @@
+{
+  "env": {
+    "python": "3.12.3",
+    "ffmpeg": "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers",
+    "platform": "Linux-4.19.157-perf+-aarch64-with-glibc2.39"
+  },
+  "videos": [
+    {
+      "name": "clip-1.mp4",
+      "meta": {
+        "programs": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1280,
+            "height": 720,
+            "r_frame_rate": "30/1",
+            "duration": "17.533333"
+          },
+          {
+            "codec_name": "aac",
+            "r_frame_rate": "0/0",
+            "duration": "17.553991"
+          }
+        ]
+      }
+    },
+    {
+      "name": "clip-2.mp4",
+      "meta": {
+        "programs": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1280,
+            "height": 720,
+            "r_frame_rate": "30/1",
+            "duration": "30.466667"
+          },
+          {
+            "codec_name": "aac",
+            "r_frame_rate": "0/0",
+            "duration": "30.488005"
+          }
+        ]
+      }
+    },
+    {
+      "name": "clip-3.mp4",
+      "meta": {
+        "programs": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1280,
+            "height": 720,
+            "r_frame_rate": "30/1",
+            "duration": "18.733333"
+          },
+          {
+            "codec_name": "aac",
+            "r_frame_rate": "0/0",
+            "duration": "18.738005"
+          }
+        ]
+      }
+    },
+    {
+      "name": "clip-4.mp4",
+      "meta": {
+        "programs": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 960,
+            "height": 720,
+            "r_frame_rate": "30/1",
+            "duration": "9.833333"
+          },
+          {
+            "codec_name": "aac",
+            "r_frame_rate": "0/0",
+            "duration": "9.845011"
+          }
+        ]
+      }
+    }
+  ],
+  "runs": {
+    "cells=4": {
+      "cells": 4,
+      "frames": 383,
+      "units": 1532,
+      "matched": 770,
+      "gaps": 762,
+      "match_rate": 0.5026,
+      "decode_s": 9.79,
+      "judge_s": 0.52,
+      "total_s": 10.32,
+      "fps": 37.1,
+      "ms_per_frame": 26.9,
+      "ard_items": 4282,
+      "indexes": 2926,
+      "ard_digest": "5270f1be91943dcd8317e394e8eac6928ebfd6f71546f05ca69019b96f01852d"
+    },
+    "cells=16": {
+      "cells": 16,
+      "frames": 383,
+      "units": 6128,
+      "matched": 4055,
+      "gaps": 2073,
+      "match_rate": 0.6617,
+      "decode_s": 9.93,
+      "judge_s": 5.34,
+      "total_s": 15.27,
+      "fps": 25.1,
+      "ms_per_frame": 39.9,
+      "ard_items": 12467,
+      "indexes": 8940,
+      "ard_digest": "03f45a0d3ee599c672725090f3797575c35f2b6b5bf3f567327891d48fba02ba"
+    },
+    "cells=64": {
+      "cells": 64,
+      "frames": 383,
+      "units": 24512,
+      "matched": 24133,
+      "gaps": 379,
+      "match_rate": 0.9845,
+      "decode_s": 9.98,
+      "judge_s": 46.43,
+      "total_s": 56.41,
+      "fps": 6.8,
+      "ms_per_frame": 147.3,
+      "ard_items": 16144,
+      "indexes": 25432,
+      "ard_digest": "fb99015fb7d14235a1555d8cb7bf04b2ff147786ed805f97e3b0af6fb3954dfb"
+    }
+  },
+  "reward_ablation": {
+    "normal": {
+      "scores": [
+        [
+          "wait",
+          0.0
+        ],
+        [
+          "look",
+          2.0
+        ]
+      ],
+      "chosen": "look"
+    },
+    "reversed": {
+      "scores": [
+        [
+          "wait",
+          -0.0
+        ],
+        [
+          "look",
+          -2.0
+        ]
+      ],
+      "chosen": "wait"
+    },
+    "zeroed": {
+      "scores": [
+        [
+          "wait",
+          0.0
+        ],
+        [
+          "look",
+          0.0
+        ]
+      ],
+      "chosen": "wait"
+    }
+  },
+  "encoder": {
+    "frame_len": 192,
+    "unit_bytes": 192,
+    "fnv1a": 2022565600,
+    "unit0": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      2,
+      2,
+      0,
+      2,
+      2,
+      2
+    ],
+    "sha256": "abfd665a12fa1ffb19463cd7a698bc043485c979d4d99e65377f435c0468995c"
+  },
+  "determinism": {
+    "digest_a": "03f45a0d3ee599c672725090f3797575c35f2b6b5bf3f567327891d48fba02ba",
+    "digest_b": "03f45a0d3ee599c672725090f3797575c35f2b6b5bf3f567327891d48fba02ba",
+    "identical": true
+  },
+  "corpus_note": "actual video files are not redistributable; names and hashes removed"
+}

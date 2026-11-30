@@ -1,0 +1,1122 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{microtype}
+
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,
+            urlcolor=blue!50!black,
+            pdftitle={V3B: An Index-Only Recognition Architecture with Byte-Exact Matching and Gap-Driven Reward},
+            pdfauthor={Wenkun Gu},
+            pdfkeywords={byte-exact matching, content-addressable memory, reward, recognition}}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,
+        frame=single,framesep=4pt,columns=fullflexible}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\title{V3B: An Index-Only Recognition Architecture\\with Byte-Exact Matching and Gap-Driven Reward}
+
+\author{Wenkun Gu\\
+\small Independent Researcher\\
+\small \texttt{3657523131@qq.com}\\
+\small \href{https://github.com/YU-MUU/SparkAgent-V3B}{github.com/YU-MUU/SparkAgent-V3B}}
+
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We describe V3B, a recognition architecture in which a single store of raw
+bytes (Ard) is the only memory, recognition is exact byte equality against
+that store, and the only numeric quantity is a reward defined on two events:
+a gap opening and a gap closing. Six properties distinguish the design.
+(i)~Matching never moves data; the sole durable effect of a recognised
+observation is a typed index, so memory is append-only and every judgment is
+traceable to the bytes that caused it. (ii)~A failed match is not a negation
+but an affirmative record that the raw data are insufficient at that point,
+stored in the affirmative zone and indexing the unmatched bytes; there is
+therefore no third judgment state and no separate problem store.
+(iii)~Every index is the \emph{genus} of what it indexes and receives a label
+computed by recursively compressing its contents, so a genus over genera is
+expressible without a special case. (iv)~The reward is attached to judgment
+events rather than to actions, counts only the two events above, and is
+maintained incrementally, so no history scan is needed to price a candidate.
+(v)~Method candidates are derived from stored objects that already carry
+motion mappings, admitted by top similarity or by set containment over unit
+byte sets and ordered by their incremental reward totals; the mappings used
+are constrained to come from the matched objects themselves.
+(vi)~There are no learned parameters and no tolerance thresholds; the only
+knob is the number of perceptual units.
+
+Records of the system's own judgments are themselves a zone of raw data,
+stored as bytes with internal time, so the system can treat its own past as
+data; motion mappings are ordinary records joined by typed indexes, and
+action classes are compared on motion units rather than on the data the
+action produced.
+
+We give an operational specification, a Python reference implementation, and
+complexity arguments showing that judging costs expected $O(1)$ dictionary
+lookups plus $O(k)$ for $k$ equal records. On four short clips (383 frames,
+6128 units) 66.2\% of units are matched and 2073 gaps are opened; two runs
+with identical settings produce bit-identical stores; zeroing or reversing
+the reward table changes the selected method. Because the clips are not
+redistributable, we also report a deterministic synthetic corpus that
+regenerates every count from a seed. Limitations, including the sensitivity
+of the match rate to unit granularity and the absence of any physical-hardware
+evaluation, are stated explicitly.
+\end{abstract}
+
+\section{Introduction}
+
+Recognition systems usually separate a representation, a similarity or
+classification rule, and a memory. V3B collapses the three into one operation:
+all raw data live in a single store, and judging an observation means looking
+for previously stored data with exactly the same bytes. If such data exist,
+the observation is recognised and an index is added. If none exist, the
+observation fails to be recognised, and the failure itself becomes a recorded
+affirmative statement---``the raw data are insufficient here''.
+
+This has consequences that are easy to state and easy to get wrong.
+
+\begin{itemize}
+\item A concept is not stored anywhere else. A concept \emph{is} an index, and
+      its identity is the bytes of what it indexes.
+\item Nothing is approximated. There is no embedding, no distance, no
+      threshold to tune, and consequently no silent drift between runs.
+\item The only number in the system counts two events: a problem appearing
+      and a problem disappearing.
+\end{itemize}
+
+A second asymmetry concerns negation. Negating a recognition does not delete
+it: the denied content moves to the negative side, the reason for denying it
+stays on the affirmative side and indexes the denied record, the denied
+record indexes its reason back, and the record zone keeps the transition. The
+pair is kept rather than collapsed into a flag, because ``what did I
+previously affirm here'' must remain answerable from the store
+(Section~\ref{sec:an}).
+
+This paper documents the architecture as implemented, not a roadmap. It gives
+the operational rules (Section~\ref{sec:arch}), analyses their properties
+(Section~\ref{sec:props}), describes the implementation and its complexity
+(Section~\ref{sec:impl}), reports a reproducible evaluation
+(Section~\ref{sec:exp}), discusses what is and is not novel
+(Section~\ref{sec:disc}), and lists what the evaluation does not establish
+(Section~\ref{sec:limits}).
+
+\paragraph{Scope.} We evaluate the recognition layer on pre-recorded video and
+on a synthetic corpus. No claim is made about physical embodiment, sensor
+drivers, or closed-loop control.
+
+\section{Related Work}
+
+\paragraph{Reactive architectures.} Subsumption-style systems place sensing
+and action in a tight loop without an explicit world model
+\cite{brooks1991,pfeifer2006}, and synthetic psychology studies behaviour
+arising from simple mechanisms \cite{braitenberg1984}. V3B shares the
+minimalism but keeps a store of raw data, and restricts the operation on that
+store to exact equality.
+
+\paragraph{Content-addressed and associative memory.} Sparse distributed
+memory \cite{kanerva1988} and hyperdimensional computing \cite{kanerva2009}
+use high-dimensional random representations with approximate similarity. V3B
+uses content addressing only as a lookup accelerator; similarity, where it is
+used at all, is defined over exact unit identities, not over a metric space.
+
+\paragraph{Case-based and analogical reasoning.} Case-based reasoning reuses
+past solutions by retrieving similar cases \cite{aamodt1994}; structure
+mapping formalises analogy as alignment of relational structure
+\cite{gentner1983}. V3B's method generation is a deliberately impoverished
+version of this idea: retrieval is restricted to objects that already carry a
+motion mapping, similarity is the Jaccard index over unit byte sets, and an
+additional containment rule admits cases whose units are a subset of the
+problem's.
+
+\paragraph{Novelty and open-world recognition.} Novelty detection
+\cite{pimentel2014} and open-world recognition \cite{bendale2016} typically
+add an ``unknown'' class or a rejection threshold. V3B has no unknown class:
+an unmatched observation produces an affirmative record, and the threshold is
+replaced by exact equality.
+
+\paragraph{Intrinsic motivation and reward.} Intrinsic-motivation accounts
+\cite{schmidhuber2010} and free-energy formulations \cite{friston2010} define
+objectives over prediction error or information gain. V3B's reward is
+narrower and non-episodic: it is attached to judgment events, counts only gap
+opening and closing, and assigns no credit over time; it is therefore not a
+reinforcement-learning objective in the usual sense \cite{sutton1998}.
+
+\paragraph{Cognitive architectures.} Production-system architectures such as
+SOAR \cite{laird2012} maintain explicit goal stacks and problem spaces. V3B
+has neither: what would be a goal is a gap record, and what would be a
+problem space is the set of stored objects that carry mappings.
+
+\paragraph{Learned representations.} V3B does not use learned features
+\cite{lecun2015,krizhevsky2012}, external memory networks \cite{graves2014},
+or object-centric slots \cite{locatello2020}. Its units are hand-specified local
+gradient summaries, described next.
+
+\section{Architecture}
+\label{sec:arch}
+
+
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/architecture.pdf}
+\caption{The two paths of the architecture. (a)~An observation is encoded into
+units, added to Ard, and compared byte-exactly within its zone. A match adds an
+$A$ index if the matched record carries an $A$ index or none, an $N$ index if it
+carries only $N$ indexes; no match adds an $N$ index and opens a gap. A later
+match against the record a gap indexes closes that gap and emits the resolution
+event. (b)~Method candidates come only from objects that carry a motion
+mapping; they are admitted by top similarity or by set containment and ordered
+by their incremental reward totals, and the system returns to judgment after
+each execution. Dashed lines are control flow, solid lines are data flow.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Zones}
+
+Raw data are partitioned into seven zones (Table~\ref{tab:zones}). Six carry
+sensed quantities; the seventh, $R$, carries records of the system's own
+judgments. $R$ is a sensing channel in its own right: its entries are stored
+exactly like any other raw data, with internal timestamps, and can therefore
+be matched and labelled like everything else. This is what allows the system
+to refer to its own past judgments without a second memory mechanism.
+
+\begin{table}[t]
+\centering
+\caption{Zones and the quantities stored in each.}
+\label{tab:zones}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Zone & Quantity & Examples \\
+\midrule
+$S$ & sound & audio frames (16-bit PCM blocks) \\
+$F$ & frame & image / vector-field units \\
+$M$ & motion & motion signatures associated with actions \\
+$P$ & pressure & force-sensor readings \\
+$H$ & humidity & relative humidity \\
+$T$ & temperature & temperature \\
+$R$ & record & judgment events, reward events, action traces \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Perception units}
+
+A grey-scale frame of $W\times H$ pixels is encoded into $N$ units, $N$ a
+perfect square; each unit is a fixed-length byte string, so that units can be
+compared across frames with different absolute content. Let $f(x,y)$ be the
+pixel value and
+\begin{equation}
+g_x = f(x{+}1,y)-f(x{-}1,y),\qquad
+g_y = f(x,y{+}1)-f(x,y{-}1).
+\end{equation}
+The per-pixel code is
+\begin{equation}
+c(x,y)=
+\begin{cases}
+0, & |g_x|+|g_y| \le \tau,\\
+1\ \text{or}\ 3, & |g_y| \le |g_x| \ \text{(left or right)},\\
+2\ \text{or}\ 4, & \text{otherwise (up or down)},
+\end{cases}
+\end{equation}
+with $\tau=4$ in all experiments. A unit covering a $4\times3$ block of
+sub-cells is the concatenation of their codes, giving 12 bytes per unit when
+$N=16$ and the frame is $16\times12$ (one pixel per sub-cell).
+
+Two choices are deliberate. First, the quadrant rule instead of an angle
+keeps the encoder free of transcendental functions, so that an assembly
+implementation and a Python implementation produce identical bytes
+(Section~\ref{sec:exp}); an encoder that differs by one code would silently
+change every downstream index. Second, the code is quantised to five values,
+which makes exact equality meaningful: units either agree completely or they
+do not.
+
+\subsection{Matching and indexing in Ard}
+\label{sec:match}
+
+\subsubsection{Records}
+
+Every item in Ard is a record with four fields: a zone $z$, an internal time
+$t$, a byte string $u$, and a name used for traversal. Records are
+content-addressed on $(z,t,u)$: presenting the same bytes in the same zone at
+the same time yields the same record rather than a duplicate. The name is
+\emph{not} part of identity; it is a human-readable handle of the form
+\texttt{zone\_time} for a whole observation and \texttt{zone\_time\_k} for its
+$k$-th unit.
+
+This has one immediate consequence: there is no ``insert or update''. An
+observation either coincides with a record that already exists, or it adds
+one. Nothing is overwritten.
+
+Internal time is a logical counter advanced once per observation, not a
+wall-clock reading. It orders observations and groups same-moment data across
+zones; it does not measure duration. Two runs that see the same observations
+in the same order therefore produce the same times, which is what makes the
+determinism claim of Section~\ref{sec:props} checkable.
+
+\subsubsection{The matching rule}
+
+Matching is restricted in two ways that are easy to miss.
+
+\begin{enumerate}
+\item \textbf{Same zone only.} An $F$ unit is never compared with an $S$
+      block, even if the bytes coincide. A cross-zone relation is a separate
+      object (an $X$ index) and not a match.
+\item \textbf{Exact only.} The comparison is byte equality. One differing
+      byte means the comparison failed; there is no partial credit, no
+      distance, and no threshold.
+\end{enumerate}
+
+The reason for the zone restriction is that a match asserts substitutability:
+if two records match, either can stand in for the other. Bytes from a camera
+frame and bytes from an audio block are not interchangeable even when they
+happen to be equal, so allowing the match would license a false substitution.
+Relations between zones are recorded explicitly instead
+(Section~\ref{sec:cross}).
+
+\subsubsection{Classification of a match}
+
+When an observation $u$ is presented, the record for $u$ is added, and the
+store is asked for \emph{other} records in the same zone with the same bytes.
+The answer is one of three cases, and the case determines which index is
+added (Table~\ref{tab:match}).
+
+\begin{table}[t]
+\centering
+\caption{What is done for each outcome of a comparison.}
+\label{tab:match}
+\begin{tabular}{@{}p{4.6cm}p{4.2cm}p{5.2cm}@{}}
+\toprule
+Matched record's state & Outcome & Index added \\
+\midrule
+carries an $A$-index & affirmed & $A$-index on the matched record \\
+carries no index (bare Ard) & affirmed & $A$-index on the matched record \\
+carries only $N$-indexes & negated & $N$-index on the matched record \\
+no record matches & gap & $N$-index on the observation; gap record \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two details matter. First, a bare record is treated as affirmed: raw data
+that exist are affirmed by existing, and needing an index to say so would be
+circular. Second, a record that carries only $N$-indexes is \emph{not}
+affirmed by matching; the match is recorded on the negative side. Matching is
+therefore not monotone in the direction of affirmation: the same bytes can be
+affirmed in one context and negated in another, and the store keeps both
+outcomes as different indexes on the same record.
+
+\subsubsection{Names of the failure index}
+
+When nothing matches, an $N$-index is written with a name of the form
+\texttt{raw=compared}, where the left side is the observation and the right
+side is what it was compared against. The name is not decoration: it is what
+makes a failed comparison reviewable later, because the pair that was
+actually compared is recoverable from the store.
+
+There is a choice in how many failures to record. The reference
+implementation has two modes: \emph{one} records a single failure against the
+first candidate, and \emph{each} records one per compared record. The default
+is \emph{one}, because the per-comparison mode is quadratic in the size of the
+store: on the first clip (88 frames) the default produces 2086 indexes in
+0.18\,s, while \emph{each} produces 402{,}499 indexes in 7.91\,s, a factor of
+about 190 in storage and 44 in time for the same input. We report the default
+throughout and treat the full mode as a diagnostic.
+
+\subsubsection{Partial matches and the whole index}
+
+An observation is a set of units, not a single byte string. When some units
+match and others do not, neither ``matched'' nor ``failed'' describes the
+observation as a whole.
+
+The rule is that the whole is still recorded: when at least one unit matches
+and at least one does not, an $A$-index named \texttt{zone\_time} is added
+over \emph{all} units of that observation, matched and unmatched alike. The
+whole is affirmed as ``this is what was there'', while each unmatched unit
+separately carries its own gap.
+
+\begin{remark}
+This is why a gap is not the absence of an observation. The observation is on
+record in full; what is missing is a counterpart for one of its parts. A gap
+that had no whole behind it would be indistinguishable from noise.
+\end{remark}
+
+\subsubsection{Closing a gap}
+
+When a match is made against a record $r$, the store checks whether $r$ is
+one of the records that some gap indexes. If it is, that gap's premise---that
+the bytes were unmatched---no longer holds. A new affirmed reason
+(\texttt{covered:}$r$) is created, the gap is negated with that reason, and
+the resolution reward is emitted (Section~\ref{sec:reward}).
+
+The check is against the \emph{index}, not against the bytes: a gap is closed
+by the same record it was opened on, not by any record that happens to be
+equal. Because records are content-addressed, these coincide, but the
+formulation matters when the store is inspected: the closure is a fact about
+an index, not about a string.
+
+\subsubsection{Index types and why nothing moves}
+
+Indexes are typed by what they assert:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+$A$ & the record is affirmed \\
+$N$ & the record was compared and the comparison failed \\
+$X$ & two records from different zones share an internal time \\
+$M$ & the record was produced by the action recorded in another record \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+A successful match never moves, copies, or rewrites raw data. It adds an
+index and nothing else. The reason is not economy but revisability: the
+denied content must remain reachable after negation
+(Section~\ref{sec:an}), and the reason for a judgment must stay where it was
+affirmed. Moving data between zones would make the second requirement
+impossible to satisfy without copying, and copying would break the
+correspondence between an index and the bytes it is about.
+
+\begin{remark}[Records that are indexed once]
+$R$-zone entries are the exception to open-ended indexing: each is indexed at
+most once. A record of a judgment is a historical fact, and allowing it to be
+matched repeatedly would let a single past event generate an unbounded number
+of indexes. The rule is enforced at the point where indexes are added.
+\end{remark}
+
+\subsection{Affirmation and negation}
+\label{sec:an}
+
+Only two judgment outcomes exist: an item is \emph{affirmed} ($A$) or it is
+\emph{negated} ($N$). The words are deliberately not ``true'' and ``false''.
+A conclusion that can later be overturned should not be stored as truth, and
+a system that stores conclusions as truth cannot revise them without a
+special mechanism. Affirmation and negation are the operations the judgment
+actually performs; truth is not among its data.
+
+The two outcomes are not symmetric, and the asymmetry is the point:
+
+\begin{remark}[Negation is itself affirmed]
+When an affirmed recognition is later negated, what changes is not the
+standing of the old content but the existence of a new judgment---``this does
+not hold''---and that new judgment is itself affirmed. Formally, negation
+does not delete an $A$ record; it produces an $N$ record whose content is the
+old recognition, together with an $A$-zone reason.
+\end{remark}
+
+The operational rule is:
+
+\begin{enumerate}
+\item the old $A$-zone recognition moves to $N$ and becomes the denied
+      judgment;
+\item the reason for the negation is an $A$-zone recognition, and it carries
+      an index to that $N$;
+\item the $N$ carries an index back to its reason, so the question ``why do I
+      deny this'' is answerable without moving the denied content back into
+      the affirmative zone;
+\item $R$ records that the content previously existed as $A$ and that the
+      transition occurred, so the history of the judgment is recoverable.
+\end{enumerate}
+
+The result is a pair of records joined by two indexes, not a rewritten
+record. Nothing is moved back: the denied content stays where the index can
+reach it, and the reason stays where it was affirmed.
+
+\begin{table}[t]
+\centering
+\caption{Three outcomes of a judgment, and why they are not two.}
+\label{tab:an}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Situation & Record & Zone & Index added \\
+\midrule
+not recognised at all & gap & $A$ & $A$-index on the unmatched bytes \\
+recognised, judged invalid & negation & $N$ & $N$-index from the reason \\
+recognised, judged valid & affirmation & $A$ & $A$-index on the matched bytes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:an} separates the three cases. A gap is not a negation: a gap
+says that the raw data are insufficient, whereas a negation says that
+something was recognised and judged not to hold. Conversely, a negation is
+not a gap: the bytes were recognised and are on record. Collapsing the two
+would make ``I have never seen this'' indistinguishable from ``I have seen
+this and it does not hold'', and the two call for different responses.
+
+\begin{remark}[Why the pair is not merged]
+It would be cheaper to overwrite the $A$ record with a negation flag. We keep
+the pair because the question ``what did I previously affirm here'' must
+remain answerable from the store: an overwritten record cannot answer it, and
+a flag cannot carry the reason.
+\end{remark}
+
+\subsection{Cross-zone links}
+\label{sec:cross}
+
+Two records from different zones that share an internal time are related by an
+$X$-index over both. The link is used when a gap is opened: the unmatched unit
+is stored with the same-time data from other zones as additional grounds, so a
+gap in one zone can be accompanied by what was known in another at that
+moment. The link asserts co-occurrence in time, not equality of content; it is
+a separate object precisely so that it cannot be confused with a match.
+
+\subsection{Gaps}
+\label{sec:gaps}
+
+A failed match does not produce a negation. It produces an affirmative
+recognition that the raw data are insufficient at this point, stored in the
+$A$ zone and indexing the unmatched data.
+
+\begin{remark}
+A gap is not a third judgment state and not a separate store. It is an
+$A$-zone record whose ground is the data it could not cover. ``I do not know
+what is behind this wall'' presupposes that there is something behind the
+wall; the record states the insufficiency, and the index states what it is
+about.
+\end{remark}
+
+\paragraph{Structure of a gap.}
+A gap is not featureless. Because an observation is judged unit by unit, the
+record can be interrogated for four sets: the unit that failed, the units of
+the same observation that matched, the same-time records of other zones, and
+the subset of those that are themselves recognised. The reference
+implementation exposes this as a structure query, and the sets are used when
+candidates are proposed.
+
+When a gap carries a recognised same-time record from another zone, we call it
+\emph{structured}: something is known about that moment even though one unit
+is not. When it carries nothing of the kind, it is \emph{unstructured}, and the
+system does not invent content for it.
+
+\paragraph{Candidates generated from the gap itself.}
+If no action list is supplied, the gap's structure yields its own candidates:
+a \emph{recover} action targeting the failed unit, and---when a same-time
+record from another zone is recognised---an \emph{align} action that would use
+that record to constrain the missing one. The names are shorthands for
+proposals; whether either is feasible is judged by the same A/N rule as any
+other candidate.
+
+A gap is closed when the data it indexes is later matched by a subsequent
+observation. Closing migrates the gap record to $N$---it is no longer an open
+insufficiency---attaches a claim recording the reason, and emits the reward
+event of Section~\ref{sec:reward}.
+
+\subsection{Labels}
+\label{sec:label}
+
+Every index is the genus of what it indexes. Its label is computed on demand
+from the item's identity and the recursively compressed contents of its
+targets:
+\begin{equation}
+\ell \;=\; \texttt{L} \,\Vert\, H\big(\mathit{id} \,\Vert\, \mathit{compress}(\mathit{sources})\big),
+\end{equation}
+where $\mathit{compress}$ returns the bytes of raw data and, for an index,
+recursively the compressed bytes of its targets. Labels are assigned only
+when a judgment requires them; they are not attached to every record
+eagerly.
+
+\begin{remark}
+Because compression recurses, a genus over genera is expressible without a
+special case: the label of an index over indexes is the hash of the labels of
+its children. Labels are opaque identifiers, not symbols with external
+meaning; their role is identity and comparison, not denotation
+\cite{harnad1990}.
+\end{remark}
+
+\subsection{The record zone $R$}
+\label{sec:rec}
+
+$R$ is not an audit log appended to the side of the system; it is a zone, and
+its entries are ordinary records in Ard. The distinction matters because it
+determines what can be done with them: a log can only be read, whereas a
+record in Ard can be matched, indexed, labelled, and referred to by other
+records.
+
+\subsubsection{What a record contains}
+
+A record carries seven fields:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\texttt{kind} & what happened (\texttt{gap\_open}, \texttt{negate}, \texttt{reward}, \texttt{say}, \texttt{execute}) \\
+\texttt{ref} & the identifier of the thing it is about \\
+\texttt{t} & internal time \\
+\texttt{value} & payload (a reward amount, a list of unit labels, \dots) \\
+\texttt{note} & free-form qualification (\texttt{reason=...}, \texttt{action=...}) \\
+\texttt{sources} & the records and data it is about, i.e.\ its species \\
+\texttt{raw\_id} & the Ard record it was stored as \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The \texttt{sources} field is what makes a record a genus in the same sense as
+an index (Section~\ref{sec:label}): its label is computed from them, and what
+it is about can be recovered from the store rather than parsed out of a text
+note.
+
+\subsubsection{Records are stored as bytes}
+
+When a record is appended, its content is also written to Ard in zone $R$ as
+the byte string
+\begin{center}
+\texttt{kind|ref|t|value|note}
+\end{center}
+with the internal time $t$, and the resulting record identifier is kept in
+\texttt{raw\_id}. Two consequences follow.
+
+First, records participate in the same machinery as sensor data: a record can
+be compared with another record, indexed, and labelled, without a second code
+path. Second, the record is content-addressed like everything else, so
+identical events at the same time do not multiply.
+
+\subsubsection{Each record is indexed at most once}
+
+The one restriction is that $R$ entries are indexed at most once
+(Section~\ref{sec:match}). A record is a historical fact; if it could be
+matched repeatedly, a single past event would generate an unbounded number of
+indexes pointing at it, and the store would grow without any new observation.
+The rule is enforced where indexes are added, not where records are written.
+
+\subsubsection{What $R$ makes answerable}
+
+Because a record of a negation keeps its sources, the system can answer
+questions about its own revisions. Given a negated recognition, the store
+contains the reason it was negated and the record of the negation event; a
+statement can be formed over those three items and labelled like any other
+genus. In the reference implementation this yields, for a negated
+recognition, a statement whose subject, reason and event each have their own
+label, and which asserts that the subject was previously affirmed and is now
+negated.
+
+The point is not the sentence. The point is that the sentence is
+\emph{derivable}: no separate history module is consulted, and nothing is
+reconstructed from prose notes. The three items are records, the records are
+in Ard, and the statement is a genus over them.
+
+\begin{remark}
+This is why $R$ is a zone and not a log. A log records what happened for an
+external reader; $R$ records what happened for the judgment itself, so that
+the judgment can later treat its own past as data. A log that is only
+appendable text would fail the first requirement of
+Section~\ref{sec:props}: it could not be matched.
+\end{remark}
+
+\subsection{Reward}
+\label{sec:reward}
+
+\begin{equation}
+r(\text{contradiction}) = -1, \qquad r(\text{resolution}) = +2 .
+\end{equation}
+
+A gap opening is a contradiction; a gap closing is a resolution. Affirming a
+recognition produces nothing, and a candidate method whose evaluation neither
+reduces nor increases the number of open gaps has value $0$ (\emph{none}).
+Reward is attached to judgment events, never to actions. Executing an action
+produces an \texttt{execute} trace and nothing else; the reward comes from the
+judgments that follow, when the next observation either closes a gap or opens
+one. A system that rewarded actions directly would have to decide in advance
+which action was good, which is the decision the architecture is trying to
+avoid.
+
+Each reward event is itself recorded: the store gains a record of kind
+\texttt{reward} whose value is the amount and whose note is the event type.
+Reward history is therefore data like any other, and the total for a method is
+maintained incrementally---when a method is settled, its accumulated total is
+updated in place, so pricing a later candidate reads a number instead of
+re-scanning the record zone. The asymmetry that makes this work is that
+records are written once and never edited; only the totals are mutable.
+
+A reward whose source is the system's own proposal is discounted by a factor
+of $0.1$ before it is added. Self-issued credit is cheap to manufacture, and
+without a discount the totals would drift toward whatever the system says
+about itself.
+
+\subsection{Method generation from mappings}
+\label{sec:method}
+
+A method is a judgment that a proposed action would reduce the amount of
+insufficient raw data. Once motion data exist, candidates are not supplied
+externally; they are derived from objects that already carry a mapping.
+
+\subsubsection{What the motion zone holds}
+
+$M$ carries motion signatures: acceleration, turning, mileage, slip, and
+contact impact. A motion record is produced by an action and stored like any
+other raw data, with an internal time. It is the only zone whose content is
+caused by the system rather than by the environment, which is why it is the
+zone that can ground a claim about what an action does.
+
+\subsubsection{The mapping index}
+
+An $M$ index has two targets: the data object that the action produced, and
+the motion record of the action itself. In the reference implementation the
+operation is
+\begin{center}
+\texttt{link\_m(data, motion, t)},
+\end{center}
+and the inverse lookup returns, for a data object, every motion record
+associated with it. The index is not a similarity and not a prediction: it
+asserts that this object and this action co-occurred, and nothing more.
+
+\subsubsection{Classifying actions}
+
+Actions are classified by comparing $M$-zone unit sets, not by comparing data
+objects. Two actions belong to the same class when their motion unit sets are
+identical. The granularity of the classification is therefore the same knob as
+the granularity of perception (Section~\ref{sec:arch}): with few, coarse units
+most actions fall into one class; with many, fine units nearby actions
+separate. There is no second threshold.
+
+This choice has a consequence worth stating. Because classification looks
+only at $M$, the effect of an action (the change it produced in $F$ or $S$) is
+carried by the mapping, not by the class. What an action \emph{is} and what it
+\emph{does} are stored separately.
+
+\begin{remark}[No motion data have been measured]
+The classification rule is implemented but has not been exercised on recorded
+motion. Every statement in this subsection describes the implemented rule; it
+is not an empirical claim about how actions group on real data.
+\end{remark}
+
+\subsubsection{Admission}
+
+\begin{definition}[Admission]
+Let $P$ be the set of unit byte strings at the problem's internal time and
+zone, and let $U_k$ be the unit set of a candidate object $k$ carrying an $M$
+mapping. Define
+\begin{equation}
+\mathrm{sim}(P,U_k)=\frac{|P\cap U_k|}{|P\cup U_k|}.
+\end{equation}
+A candidate is admitted if it attains the maximum $\mathrm{sim}$ among
+candidates (ties are kept), or if $U_k\subseteq P$.
+\end{definition}
+
+The first rule is relative: it compares candidates with each other and
+requires no absolute level. The second is structural: a candidate whose units
+are entirely contained in the problem is admitted regardless of rank. Both
+operate on byte sets, so a candidate is either identical on a unit or not.
+
+\subsubsection{Ordering and execution}
+
+Admitted mappings are de-duplicated by mapping identifier and ordered by their
+incremental reward totals, highest first. Execution proceeds down the list.
+After each step the problem is re-judged, because the action may have changed
+what is observable; execution stops as soon as the gap closes. If the list is
+exhausted without closing the gap, the attempt is recorded and the gap stays
+open.
+
+The order is by total, not by similarity. Similarity decides who is admitted;
+the reward decides in which order admitted candidates are tried. A high total
+attached to a barely similar candidate can therefore be tried first, which is
+intended: the totals are the only place where accumulated experience
+accumulates.
+
+\subsubsection{Write-back}
+
+If the gap closes, mappings are written for the objects that took part in the
+match, and only for those. The rule is that a mapping must come from a matched
+object: the system does not invent a new mapping for the problem directly.
+This constrains growth---a mapping is created only where an existing object
+can support it---and it keeps every mapping traceable to a stored object
+rather than to a decision made in the moment.
+
+\begin{remark}[Empty lists are kept]
+A problem with no candidate carrying a mapping yields an empty method list.
+We keep this outcome rather than lowering a threshold to produce something.
+An empty list is a true statement about what the system knows; a fabricated
+candidate is not.
+\end{remark}
+
+\subsection{The cycle as a whole}
+\label{sec:cycle}
+
+The components above are exercised in a fixed order, and the order matters:
+several combinations that look natural (pricing an action before judging it,
+ranking gaps before proposing methods) are excluded by construction.
+
+\begin{enumerate}
+\item \textbf{Judge.} The observation is encoded, its units are added to Ard
+      and compared. Matches add indexes and may close existing gaps
+      ($+2$ per closure); failures add gaps ($-1$ each).
+\item \textbf{Propose.} For an open gap, candidates are produced: from stored
+      objects that carry motion mappings when such exist, otherwise from the
+      gap's own structure, otherwise from a caller-supplied action set judged
+      by a feasibility predicate.
+\item \textbf{Price.} Each candidate's predicted event is passed to the single
+      reward table. Nothing else prices a candidate.
+\item \textbf{Order.} Candidates are ordered by price; for mapping candidates,
+      by their incrementally maintained totals.
+\item \textbf{Execute.} The first candidate is carried out. Execution itself
+      earns nothing; it leaves an \texttt{execute} record.
+\item \textbf{Judge again.} The next observation decides the outcome. If the
+      gap closes, the closure is the resolution event; if not, the gap remains
+      open and the next candidate may be tried.
+\end{enumerate}
+
+Two exclusions follow from the order. A/N judgment is not responsible for
+ordering, and reward is not available before a judgment has been made; a
+system that scored actions before judging them would be using a second
+decision rule. Likewise, gaps are processed in the order they were noticed:
+ranking them would require a criterion that does not exist in the architecture.
+
+\section{Properties}
+\label{sec:props}
+
+\begin{proposition}[Append-only memory]
+Judgment adds records and indexes; it never deletes or rewrites raw data.
+Gap closing changes a record's zone assignment and adds a claim, but the bytes
+that constituted the original gap record remain retrievable.
+\end{proposition}
+
+\begin{proposition}[Traceability]
+Every index points to raw bytes, and every label is a function of those bytes.
+Given the store, any judgment can be re-derived without access to the code
+that produced it.
+\end{proposition}
+
+\begin{proposition}[Determinism]
+For a fixed input sequence, the store is a deterministic function of the
+input: there is no randomness, no time-dependent behaviour, and no
+floating-point arithmetic in any decision.
+\end{proposition}
+
+\begin{proof}[Sketch]
+Adding is content-addressed; matching is byte equality; admission uses set
+cardinalities and integer comparisons; reward values are integers. The only
+order-sensitive step is the order of candidates, which is fixed by the list
+they appear in.
+\end{proof}
+
+\begin{proposition}[No hidden parameters]
+The decision rules contain no thresholds. The quantities $\tau$ (gradient
+floor) and $N$ (number of units) are properties of the encoder, not of the
+judgment rule; changing them changes what is observed, not how it is judged.
+\end{proposition}
+
+\begin{remark}[On the absence of confidence]
+There is no count, confidence, or stability estimate attached to an index.
+A judgment is either matched or not; repeated matching adds indexes but does
+not create a graded quantity. This is a design choice, not an omission: a
+graded quantity would be a second decision rule.
+\end{remark}
+
+\section{Implementation and Complexity}
+\label{sec:impl}
+
+The reference implementation is Python 3.12 with no third-party
+dependencies. Two lookups carry the cost of judgment.
+
+\paragraph{Content lookup.} Ard maintains a dictionary from $(z,u)$ to the
+list of records with those bytes, so judging an observation is an expected
+$O(1)$ dictionary lookup plus $O(k)$ for $k$ equal records, instead of a scan
+over all stored records.
+
+\paragraph{Index lookup.} Each record keeps the set of index kinds pointing at
+it, so deciding whether a match is $A$-classified or $N$-classified is
+$O(1)$ rather than a scan over the index list.
+
+\paragraph{Gap bookkeeping.} Opening a gap is $O(1)$; closing a gap is a
+dictionary lookup on the index that pointed at the matched record.
+
+These changes do not alter the judgment rule; they only change how the
+comparison set is found. In our measurements they reduce judging time for the
+four-clip corpus from about 40\,s to 0.5--5.3\,s depending on unit count, at
+which point decoding dominates.
+
+\paragraph{Storage.} Every observation is retained. With 16-unit frames at
+5\,fps, one minute of video produces on the order of $10^4$ records and a few
+megabytes of storage, including $R$ entries; the measurement in
+Section~\ref{sec:exp} gives 12467 records and 2.87\,MB for 76.6\,s. Growth is
+linear in the number of observations, not in the number of comparisons.
+
+\section{Experiments}
+\label{sec:exp}
+
+\subsection{Setup}
+
+We use four short clips (76.6\,s in total, H.264 video with AAC audio).
+Frames are sampled at 5\,fps and resized to $16\times12$ grey-scale; audio is
+decoded to 16\,kHz mono and stored in zone $S$; the 16 audio blocks per
+second are attached to the corresponding frame times. All experiments were run
+on an 8-core aarch64 Linux machine (Python 3.12.3, ffmpeg 6.1.1).
+
+The clips are not licensed for redistribution and are therefore not
+distributed with the artifact; only aggregate counts are reported, and clip
+identities are replaced by \texttt{clip-1}\ldots\texttt{clip-4}. To make the
+pipeline reproducible without external data, Section~\ref{sec:synth} reports
+the same measurements on a deterministic synthetic corpus generated from
+code.
+
+\subsection{Main results}
+
+\begin{table}[t]
+\centering
+\caption{Results on the four-clip corpus (383 frames, 76.6\,s of video).}
+\label{tab:main}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+Cells $N$ & Units & Matched & Gaps & Match rate & Judging (s) & Total (s) \\
+\midrule
+4  & 1532  & 770   & 762  & 50.3\% & 0.52  & 10.32 \\
+16 & 6128  & 4055  & 2073 & 66.2\% & 5.34  & 15.27 \\
+64 & 24512 & 24133 & 379  & 98.5\% & 46.43 & 56.41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Per-clip counts at $N=16$ (cumulative store).}
+\label{tab:perclip}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Clip & Frames & Matched & Gaps & Match rate \\
+\midrule
+clip-1 & 88  & 813  & 595 & 57.7\% \\
+clip-2 & 152 & 1877 & 555 & 77.2\% \\
+clip-3 & 94  & 723  & 781 & 48.1\% \\
+clip-4 & 49  & 642  & 142 & 81.9\% \\
+\midrule
+total  & 383 & 4055 & 2073 & 66.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:main} reports the three granularities and
+Table~\ref{tab:perclip} the per-clip breakdown. At the reference setting
+($N=16$) 66.2\% of units are matched and 2073 gaps are opened. The store holds
+12467 records, of which 6450 are $F$ units, 5634 are $R$ entries and 383 are
+$S$ blocks, totalling 2.87\,MB; the index composition is 6484 $A$-indexes,
+2073 $N$-indexes and 383 $X$ links.
+
+The counts in both tables are identical across runs; only the timing columns
+move with machine load, and the values shown are those written to the bundled
+\texttt{results.json}. Two observations follow. First, finer units raise the
+match rate and lower the gap count, but the cost grows faster than the unit
+count: at $N=64$ judging is an order of magnitude above $N=16$, because every
+observation is compared against a much larger store. Second, at $N=64$ a cell
+covers $2\times1.5$ pixels, below the $4\times3$ sub-cell grid; the resulting
+units collapse many sub-cells onto the same pixel and the 98.5\% rate should
+be read as partly degenerate rather than as evidence that the corpus is nearly
+solved.
+
+The per-clip variation (48.1\% to 81.9\%) is large and is a property of the
+clips, not of the architecture: clip-3 has fast lighting changes over a large
+area, clip-4 is a nearly static scene. Because the store is cumulative, later
+clips benefit from data seen earlier, which is why clip-4 has the highest rate
+despite being the shortest.
+
+\subsection{Reward ablation}
+
+\begin{table}[t]
+\centering
+\caption{Reward ablation on a two-candidate gap.}
+\label{tab:ablation}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Reward table & Score (\emph{none}, \emph{resolution}) & Selected \\
+\midrule
+published & $(0, +2)$ & resolution candidate \\
+reversed  & $(0, -2)$ & none candidate \\
+zeroed    & $(0, 0)$  & first in list \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To check that the reward actually determines behaviour, we run a controlled
+two-candidate case: a gap with two proposed actions, one whose evaluation is a
+resolution and one whose evaluation is none (Table~\ref{tab:ablation}). With
+the published table the resolution candidate is selected ($+2$ vs $0$).
+Reversing the sign selects the other candidate, and zeroing the table makes
+the selection fall back to list order. The reward is load-bearing for
+selection, not decorative.
+
+\subsection{Determinism}
+
+Two runs with identical settings produce bit-identical stores: the SHA-256
+digest over all records sorted by (zone, time, bytes, name) is
+\texttt{03f45a0d\ldots} in both runs. Timing varies with machine load
+(12.1--15.3\,s total for the $N=16$ setting across runs), but the content does
+not.
+
+\subsection{Synthetic corpus}
+\label{sec:synth}
+
+Because the clip corpus cannot be redistributed, we provide
+\texttt{synth\_corpus.py}, which generates 383 frames of $16\times12$
+grey-scale data (a moving block over a drifting stripe pattern, with per-pixel
+noise from a seeded generator) together with 16\,kHz audio blocks, runs the
+identical pipeline, and writes a JSON summary.
+
+\begin{table}[t]
+\centering
+\caption{Deterministic synthetic corpus (383 frames, seed 20261130).}
+\label{tab:synth}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Frames & 383 \\
+Units & 6128 \\
+Matched & 5335 (87.1\%) \\
+Gaps opened & 793 \\
+Ard records & 9007 \\
+Indexes & 7590 \\
+Judging time & 4.36\,s \\
+Store digest (SHA-256) & \texttt{b43f6ff2\ldots} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The synthetic corpus is easier than the clip corpus (87.1\% versus 66.2\%
+matched), which is expected: its statistics are stationary by construction.
+It is included to make the measurement reproducible, not as a substitute for
+data with natural statistics.
+
+\subsection{Encoder cross-check}
+
+The unit encoder is specified so that two independent implementations agree
+byte for byte. On a fixed $16\times12$ frame generated by
+$f(x,y)=(13x+29y+7)\bmod 256$, the Python encoder and an assembly
+implementation both produce 192 bytes whose FNV-1a value is $2022565600$
+(SHA-256 of the byte string: \texttt{abfd665a\ldots}). This check matters
+because the judgment rule depends on exact equality: an encoder that differs
+by one code would change every downstream index.
+
+\section{Discussion}
+\label{sec:disc}
+
+\paragraph{What is not new.} Exact matching, content-addressed storage, case
+retrieval, and intrinsic reward all have long histories
+\cite{kanerva1988,aamodt1994,schmidhuber2010}. Each component of V3B is
+individually familiar.
+
+\paragraph{What this paper claims.} Three combinations, stated narrowly.
+First, treating failed recognition as an \emph{affirmative} record grounded in
+the unmatched bytes, so that ``not recognised'' and ``recognised as invalid''
+are distinguished without introducing a third state or a separate store.
+Second, restricting every decision---recognition, zone assignment, label
+identity, and method admission---to exact byte equality over unit strings,
+which removes thresholds and yields bit-identical stores. Third, defining
+reward on two judgment events and pricing methods by an incrementally
+maintained total, with candidate admission restricted to objects that already
+carry a mapping.
+
+\paragraph{What would falsify it.} The design makes specific predictions that
+can fail: that a purely syntactic admission rule is sufficient to propose
+useful methods; that exact equality is stable enough on natural input to
+accumulate rather than churn; and that two-event reward is sufficient to order
+candidates meaningfully. Our experiments test only the mechanics, not these
+predictions.
+
+\paragraph{Why no tolerance.} A tolerance would make ``almost the same'' a
+judgment, which requires a second rule and a threshold. The architecture
+instead treats near-misses as distinct observations, which is expensive in
+storage and cheap in explanation: every index can be traced to the bytes that
+produced it.
+
+\section{Limitations and Threats to Validity}
+\label{sec:limits}
+
+\paragraph{Scale.} The evaluation covers 383 frames from four short clips and
+one synthetic corpus. It does not establish behaviour on long streams, on
+natural scene statistics, or on data whose unit codes are adversarially
+similar.
+
+\paragraph{Granularity sensitivity.} The match rate depends strongly on $N$
+(Table~\ref{tab:main}), including a degenerate regime at $N=64$ for this frame
+size. We do not claim an optimal granularity.
+
+\paragraph{No hardware evaluation.} Nothing in this paper tests sensing or
+actuation on physical devices. The $M$-zone rules are implemented and
+exercised only on constructed inputs; no claim is made about their behaviour
+with real motion data.
+
+\paragraph{Which paths the corpus runs exercise.} The corpus experiments call
+the judgment path only. They open and close gaps and build indexes, but they
+do not propose or execute methods, because no motion data exist. Method
+generation is exercised on the constructed cases of
+Section~\ref{sec:method}, and the reward ablation in
+Section~\ref{sec:exp} tests pricing, not execution. The cycle of
+Section~\ref{sec:cycle} has not been run end to end on recorded data.
+
+\paragraph{Method generation.} The two admission rules are syntactic and are
+evaluated on constructed cases, not on a driven task. Their usefulness in a
+closed loop is untested here.
+
+\paragraph{Labels.} Labels are hashes of indexed content; they are stable
+within a run and across runs with identical input, but they are not semantic.
+Their utility beyond identity is not evaluated. Labels are also assigned on
+demand: the corpus runs never request one, so the cost of labelling at scale
+is not measured here.
+
+\paragraph{Baselines.} We compare against no alternative architecture. The
+numbers characterise this system; they do not establish that it is better than
+any other.
+
+\section{Conclusion}
+
+V3B is an attempt to make one operation---exact comparison of bytes in a
+single store---carry recognition, memory, and the definition of what is
+missing. The implementation is small, the rules contain no free parameters
+beyond the unit granularity, and the measurements reproduce bit-identically.
+The evaluation is deliberately narrow: it shows that the architecture runs,
+that its reward changes behaviour, and that its encoder is portable between
+implementations. It does not show that the architecture scales or that it is
+useful on physical devices.
+
+\appendix
+\section{Reference implementation sketch}
+
+\begin{lstlisting}[language=Python,caption={Judgment (abridged).}]
+def judge_part(self, zone, t, name, payload):
+    rid = self.ard.add(zone, t, payload, name=name)
+    others = [r for r in self.ard.equal_in(zone, payload) if r != rid]
+    if not others:
+        self.ard.add_index("N", f"raw={name}", (rid,), t)
+        gap = self._open_gap_for(zone, t, name, rid)
+        self._rwd("contradiction", gap.id)
+        return "gap", gap
+    a = [r for r in others if "A" in self.ard.indexed_by(r)]
+    n = [r for r in others if self.ard.indexed_by(r) == {"N"}]
+    if a or not n:
+        target = (a or others)[0]
+        self.ard.add_index("A", name, (target,), t)
+    else:
+        target = n[0]
+        self.ard.add_index("N", name, (target,), t)
+    self._close_gaps_on(target, t)
+    return "A", target
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python,caption={Method listing (abridged).}]
+def propose_from_mappings(self, gap, acc=None):
+    problem = self.units_at(gap.zone, gap.t)
+    rows = []
+    for raw, units in self.candidates_with_m():
+        inter = len(units & problem)
+        union = len(units | problem)
+        rows.append({"raw": raw, "sim": inter / union if union else 0.0,
+                     "contained": units <= problem, "m": self.m_of(raw)})
+    top = max((r["sim"] for r in rows), default=None)
+    picked = [r for r in rows if r["sim"] == top] + \
+             [r for r in rows if r["contained"]]
+    # de-duplicate by mapping id, sort by accumulated reward
+    ...
+\end{lstlisting}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}
