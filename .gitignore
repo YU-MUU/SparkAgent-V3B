@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# build
+build/
+dist/
+*.egg-info/
+
+# media (not redistributable / large)
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.mp3
+*.wav
+*.flac
+*.jpg
+*.jpeg
+*.png
+
+# secrets (never commit)
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+credentials*
+secrets*
+
+# OS
+.DS_Store
+Thumbs.db
