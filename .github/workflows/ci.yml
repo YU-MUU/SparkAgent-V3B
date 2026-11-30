@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: synthetic corpus
+        run: python synth_corpus.py --out /tmp/results_synthetic.json
+
+      - name: check synthetic counts
+        run: |
+          python - <<'PY'
+          import json
+          d = json.load(open("/tmp/results_synthetic.json"))
+          expected = {"frames": 383, "units": 6128, "matched": 5335,
+                      "gaps": 793, "ard_items": 9007, "indexes": 7590}
+          for k, v in expected.items():
+              assert d[k] == v, f"{k}: {d[k]} != {v}"
+          assert d["ard_digest"].startswith("b43f6ff2")
+          print("synthetic corpus ok")
+          PY
+
+      - name: encoder cross-check
+        run: |
+          python - <<'PY'
+          from Body.field import encode_frame
+          f = bytes((x*13 + y*29 + 7) & 0xFF for y in range(12) for x in range(16))
+          b = b"".join(encode_frame(f, 16, 12, cells=16, bins=4))
+          h = 2166136261
+          for c in b:
+              h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+          assert (len(b), h) == (192, 2022565600), (len(b), h)
+          print("encoder ok")
+          PY
