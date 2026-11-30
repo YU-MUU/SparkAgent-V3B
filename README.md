@@ -2,9 +2,7 @@
 
 [![ci](https://github.com/YU-MUU/SparkAgent-V3B/actions/workflows/ci.yml/badge.svg)](https://github.com/YU-MUU/SparkAgent-V3B/actions/workflows/ci.yml)
 
-<!-- After the first Zenodo release, replace the block below with your DOI badge:
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
--->
+[![DOI](https://zenodo.org/badge/github/1477686312.svg)](https://doi.org/10.5281/zenodo.24681277)
 
 > **Commercial use notice.** The code in this repository is licensed under the
 > GNU Affero General Public License v3.0. Commercial use is permitted **if** you
