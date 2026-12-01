@@ -15,6 +15,7 @@ authors:
     email: 3657523131@qq.com
     affiliation: Independent Researcher
 repository-code: "https://github.com/YU-MUU/SparkAgent-V3B"
+doi: "10.5281/zenodo.24703782"
 license: AGPL-3.0-or-later
 type: software
 version: "1.0.0"
