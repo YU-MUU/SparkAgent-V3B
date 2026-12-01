@@ -2,7 +2,8 @@
 
 [![ci](https://github.com/YU-MUU/SparkAgent-V3B/actions/workflows/ci.yml/badge.svg)](https://github.com/YU-MUU/SparkAgent-V3B/actions/workflows/ci.yml)
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24703782.svg)](https://doi.org/10.5281/zenodo.24703782)
+**Paper** [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24703782.svg)](https://doi.org/10.5281/zenodo.24703782)
+**Code** [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24681278.svg)](https://doi.org/10.5281/zenodo.24681278)
 
 > **Commercial use notice.** The code in this repository is licensed under the
 > GNU Affero General Public License v3.0. Commercial use is permitted **if** you
